@@ -105,7 +105,7 @@ Ready to contribute? Here's how to set up `python-progressbar` for local develop
 
 3. Install your local copy into a virtualenv. Assuming you have `uv` installed, this is how you set up your fork for local development::
 
-    $ cd progressbar/
+    $ cd python-progressbar/
     $ uv sync
 
 4. Create a branch for local development with `git-flow-avh`_::
