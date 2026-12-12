@@ -685,6 +685,8 @@ def main(argv: list[str] | None = None) -> None:
             # reaches the pipe, which for a small copy is this flush, so
             # it must happen inside the guarded block
             output_stream.flush()
+            if transferred and not args.quiet:
+                bar.update(transferred, force=True)
         except KeyboardInterrupt:
             exit_status = EXIT_INTERRUPTED
         except BrokenPipeError:
