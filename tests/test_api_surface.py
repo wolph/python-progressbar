@@ -6,10 +6,11 @@ public callable keeps its parameter names and kinds.
 
 The snapshot deliberately records only parameter *names* and *kinds*
 (positional / keyword / var-positional / var-keyword) plus whether a
-default exists. Annotations and default-value reprs are excluded so a
-single snapshot is stable across Python 3.10-3.15 and so widening a type
-annotation does not require a snapshot update. Removing or renaming a
-parameter, changing its kind, or dropping a public name fails the test.
+default exists. Annotations, default-value reprs and private parameters
+are excluded so a single snapshot is stable across Python 3.10-3.15 and
+so widening a type annotation does not require a snapshot update.
+Removing or renaming a parameter, changing its kind, or dropping a
+public name fails the test.
 
 Regenerate after a deliberate, reviewed API addition with:
 
@@ -61,6 +62,12 @@ def _describe_signature(obj: typing.Any) -> str:
 
     parts: list[str] = []
     for name, parameter in signature.parameters.items():
+        if name.startswith('_'):
+            # Private parameters are not part of any contract, but they
+            # churn: Python 3.15 dropped `_nil` from `copy.deepcopy`,
+            # which `progressbar.bar` re-exports.
+            continue
+
         prefix = {
             inspect.Parameter.VAR_POSITIONAL: '*',
             inspect.Parameter.VAR_KEYWORD: '**',
