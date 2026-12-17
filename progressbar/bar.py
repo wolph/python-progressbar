@@ -346,6 +346,11 @@ class DefaultFdMixin(ProgressBarMixinBase):
     #: For 256 color support you can use `TERM=xterm-256color`.
     #: For 16 colorsupport you can use `TERM=xterm`.
     enable_colors: progressbar.env.ColorSupport = progressbar.env.COLOR_SUPPORT
+    #: Whether to report progress to the terminal taskbar/tab through the
+    #: ConEmu `OSC 9;4` escape sequence. Defaults to auto detection based
+    #: on ANSI terminal support, and can be forced on or off with the
+    #: `PROGRESSBAR_TASKBAR_PROGRESS` environment variable.
+    taskbar_progress: bool = False
 
     def __init__(
         self,
@@ -354,6 +359,7 @@ class DefaultFdMixin(ProgressBarMixinBase):
         line_breaks: bool | None = None,
         enable_colors: progressbar.env.ColorSupport | None = None,
         line_offset: int = 0,
+        taskbar_progress: bool | None = None,
         **kwargs: typing.Any,
     ) -> None:
         """Resolve `fd`/ANSI/color state for this bar.
@@ -371,6 +377,10 @@ class DefaultFdMixin(ProgressBarMixinBase):
             enable_colors: Color support override. `None` autodetects.
             line_offset: Number of lines to offset the bar from the current
                 line, via a `LineOffsetStreamWrapper` around `fd`.
+            taskbar_progress: Report progress to the terminal taskbar/tab
+                via `OSC 9;4`. `None` autodetects from the
+                `PROGRESSBAR_TASKBAR_PROGRESS` environment variable and
+                ANSI-terminal detection.
             **kwargs: Forwarded to `super().__init__()`.
         """
         if fd is sys.stdout:
@@ -384,6 +394,9 @@ class DefaultFdMixin(ProgressBarMixinBase):
         self.is_terminal = progressbar.env.is_terminal(fd, is_terminal)
         self.line_breaks = self._determine_line_breaks(line_breaks)
         self.enable_colors = self._determine_enable_colors(enable_colors)
+        self.taskbar_progress = self._determine_taskbar_progress(
+            taskbar_progress,
+        )
 
         super().__init__(**kwargs)
 
@@ -410,6 +423,60 @@ class DefaultFdMixin(ProgressBarMixinBase):
             )
         else:
             return line_breaks
+
+    def _determine_taskbar_progress(
+        self, taskbar_progress: bool | None
+    ) -> bool:
+        """Resolve `taskbar_progress`, autodetecting when unset.
+
+        `OSC 9;4` is an escape sequence, so it is only emitted when the
+        output is an ANSI terminal -- the same condition that enables
+        colors. A file or pipe would otherwise get the raw bytes.
+
+        Args:
+            taskbar_progress: The constructor argument. `None`
+                autodetects from the `PROGRESSBAR_TASKBAR_PROGRESS`
+                environment variable, then from ANSI-terminal detection.
+
+        Returns:
+            Whether this bar reports progress to the terminal taskbar.
+        """
+        if taskbar_progress is None:
+            taskbar_progress = progressbar.env.env_flag(
+                'PROGRESSBAR_TASKBAR_PROGRESS',
+                None,
+            )
+
+        if taskbar_progress is None:
+            taskbar_progress = bool(self.is_ansi_terminal)
+
+        return taskbar_progress
+
+    def _taskbar_sequence(self) -> str:
+        """Return the `OSC 9;4` sequence for the bar's current progress.
+
+        A bar with no percentage to report (an unknown-length bar, or
+        one that hasn't started) reports the indeterminate state
+        instead, so the terminal still shows activity.
+
+        Returns:
+            The escape sequence, or an empty string when
+            `taskbar_progress` is disabled.
+        """
+        if not self.taskbar_progress:
+            return ''
+
+        terminal = progressbar.terminal
+        percentage: float | None = getattr(self, 'percentage', None)
+        if percentage is None:
+            return terminal.set_taskbar_progress(
+                terminal.TaskbarProgressState.INDETERMINATE,
+            )
+        else:
+            return terminal.set_taskbar_progress(
+                terminal.TaskbarProgressState.NORMAL,
+                percentage,
+            )
 
     def _determine_enable_colors(
         self,
@@ -479,6 +546,13 @@ class DefaultFdMixin(ProgressBarMixinBase):
 
         line = line.rstrip() + '\n' if self.line_breaks else '\r' + line
 
+        # Prefixed rather than appended so the sequence survives the
+        # `rstrip()` above, and after `no_color()` so it is not stripped
+        # along with the color codes. It is zero-width, so it does not
+        # affect the line's layout.
+        if self.taskbar_progress:
+            line = self._taskbar_sequence() + line
+
         try:  # pragma: no cover
             self.fd.write(line)
         except UnicodeEncodeError:  # pragma: no cover
@@ -500,6 +574,16 @@ class DefaultFdMixin(ProgressBarMixinBase):
 
         end = kwargs.pop('end', '\n')
         super().finish(*args, **kwargs)
+
+        # Remove the taskbar indicator so it does not linger after the
+        # program exits. This also covers a `dirty` finish and the
+        # `__del__` fallback, where no final 100% update is written.
+        if self.taskbar_progress:
+            self.fd.write(
+                progressbar.terminal.set_taskbar_progress(
+                    progressbar.terminal.TaskbarProgressState.CLEAR,
+                ),
+            )
 
         if end and not self.line_breaks:
             self.fd.write(end)

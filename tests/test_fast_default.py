@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import io
+import re
 import sys
 
 import pytest
@@ -12,13 +13,20 @@ import progressbar
 # with both `import` and `import from`.
 fast_module = progressbar.fast
 
+#: The `OSC 9;4` taskbar progress sequence a bar writes to a terminal. It
+#: is zero-width and carries no text, so it is dropped before the repaints
+#: below are measured. Its own behaviour is covered by
+#: tests/test_taskbar_progress.py.
+TASKBAR_RE: re.Pattern[str] = re.compile(r'\x1b\]9;4;\d+;\d+\x1b\\')
+
 
 class TTY(io.StringIO):
     def isatty(self) -> bool:
         return True
 
     def repaints(self) -> list[str]:
-        return [p for p in self.getvalue().split('\r') if p]
+        value = TASKBAR_RE.sub('', self.getvalue())
+        return [p for p in value.split('\r') if p]
 
 
 def test_fast_known_length_renders_and_completes():

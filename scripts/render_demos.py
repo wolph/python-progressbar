@@ -70,6 +70,13 @@ ANSI_SGR_RE = re.compile(r'\x1b\[([0-9;]*)m')
 # convention -- would leak raw control bytes into the generated SVG's
 # ``<text>`` content, which is simply invalid XML.
 STRAY_CSI_RE = re.compile(r'\x1b\[[0-9;]*[A-Za-ln-z]')
+# Any OSC (Operating System Command) string, terminated by ST (``ESC \``) or
+# the xterm-specific BEL. A terminal consumes these without drawing anything
+# -- a bar reporting its progress to the taskbar/tab (``OSC 9;4``, see
+# ``progressbar.terminal.set_taskbar_progress``) emits one per redraw. Like
+# the stray CSI codes above they would otherwise leak raw control bytes into
+# the generated SVG's ``<text>`` content.
+STRAY_OSC_RE = re.compile(r'\x1b\][^\x1b\x07]*(?:\x1b\\|\x07)')
 # Matches RST inline-code markup in a docstring's first line -- stripped
 # before the text is read aloud from an SVG <desc>, where the literal
 # backticks would otherwise be announced along with the name. Widget-family
@@ -323,7 +330,7 @@ def normalize_terminal_line(line: str) -> str:
     frame, the one thing ``Timer`` exists to show. Removed rather than
     special-cased further.
     """
-    return STRAY_CSI_RE.sub('', line)
+    return STRAY_CSI_RE.sub('', STRAY_OSC_RE.sub('', line))
 
 
 def parse_frames(
@@ -332,6 +339,10 @@ def parse_frames(
     history_lines: int = 0,
 ) -> list[list[str]]:
     output = output.replace('\x1b[2K', '')
+    # Dropped before the frame splitting below, not just per line: a bar
+    # writes its taskbar sequence next to the cursor movements the parsing
+    # keys on, so leaving it in place would put it inside a captured line.
+    output = STRAY_OSC_RE.sub('', output)
 
     if MULTIBAR_REPOSITION_RE.search(output):
         return _parse_multibar_frames(output)

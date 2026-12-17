@@ -2,6 +2,23 @@
 Changelog
 =========
 
+4.8.0 - unreleased
+------------------
+
+A bar on an ANSI terminal reports its progress to the terminal's
+tab/taskbar entry through the ConEmu ``OSC 9;4`` escape sequence, which
+Konsole, Windows Terminal, foot, WezTerm and kitty render outside the
+terminal window. Terminals that don't know the sequence ignore it, and
+it takes up no room on the rendered line. ``finish()`` clears the
+indicator. A ``MultiBar`` reports the average of its bars and clears the
+indicator when they have all finished.
+
+``taskbar_progress=False`` turns it off for one bar or multibar, and
+``PROGRESSBAR_TASKBAR_PROGRESS`` for a whole process. Output to a file
+or a pipe never carried it. ``progressbar.terminal`` gained
+``set_taskbar_progress()`` and ``TaskbarProgressState`` for emitting the
+sequence directly.
+
 4.7.1 - 2026-11-16
 ------------------
 
