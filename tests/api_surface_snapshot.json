@@ -78,7 +78,7 @@
     "ValueT": "type-alias",
     "annotations": "_Feature",
     "datetime": "re-export",
-    "deepcopy": "callable(x, memo=?, _nil=?)",
+    "deepcopy": "callable(x, memo=?)",
     "logger": "Logger",
     "timedelta": "re-export"
   },
