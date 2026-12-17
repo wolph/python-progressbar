@@ -26,7 +26,7 @@ from datetime import timedelta
 
 import python_utils
 
-from . import _identity, bar, terminal, utils
+from . import _identity, bar, env, terminal, utils
 from .terminal import stream
 
 # MultiBar renders full (widget) progress bars from background threads. Warm
@@ -141,6 +141,14 @@ class MultiBar(dict[str, bar.ProgressBar]):
             `sort_keyfunc` is reversed.
         sort_keyfunc: A custom key function overriding `sort_key`.
         join_timeout: See above.
+        taskbar_progress: Report the overall progress of every bar to
+            the terminal taskbar/tab via the ``OSC 9;4`` escape
+            sequence. `None` autodetects from the
+            `PROGRESSBAR_TASKBAR_PROGRESS` environment variable and
+            from ANSI-terminal detection on `fd`. The member bars never
+            report it themselves (see `_prepare_bar`): a single
+            indicator for the whole multibar is the only thing the
+            terminal can show.
         **progressbar_kwargs: Passed to `ProgressBar()` when a missing
             key is looked up and a bar is auto-created for it (see
             `__getitem__`).
@@ -169,6 +177,9 @@ class MultiBar(dict[str, bar.ProgressBar]):
     #: Seconds to wait for the render thread on a clean context-manager
     # exit before abandoning unfinished bars. `None` waits forever.
     join_timeout: float | None
+    #: Whether to report the overall progress to the terminal taskbar/tab
+    # through the ConEmu `OSC 9;4` escape sequence.
+    taskbar_progress: bool
 
     #: The kwargs passed to the progressbar constructor
     progressbar_kwargs: dict[str, typing.Any]
@@ -186,6 +197,7 @@ class MultiBar(dict[str, bar.ProgressBar]):
     _thread: threading.Thread | None
     _thread_finished: threading.Event
     _thread_closed: threading.Event
+    _previous_taskbar: str
 
     def __init__(
         self,
@@ -209,10 +221,14 @@ class MultiBar(dict[str, bar.ProgressBar]):
         sort_keyfunc: SortKeyFunc | None = None,
         *,
         join_timeout: timedelta | float | None = None,
+        taskbar_progress: bool | None = None,
         **progressbar_kwargs: typing.Any,
     ) -> None:
         """Initialize the multibar and add any initial `bars`."""
         self.fd = fd
+        self.taskbar_progress = self._determine_taskbar_progress(
+            taskbar_progress,
+        )
 
         self.prepend_label = prepend_label
         self.append_label = append_label
@@ -252,6 +268,7 @@ class MultiBar(dict[str, bar.ProgressBar]):
         self._thread = None
         self._thread_finished = threading.Event()
         self._thread_closed = threading.Event()
+        self._previous_taskbar = ''
 
         super().__init__()
 
@@ -268,6 +285,35 @@ class MultiBar(dict[str, bar.ProgressBar]):
 
         for key, progress in bar_items:
             self[key] = progress
+
+    def _determine_taskbar_progress(
+        self,
+        taskbar_progress: bool | None,
+    ) -> bool:
+        """Resolve `taskbar_progress`, autodetecting when unset.
+
+        Mirrors `progressbar.bar.DefaultFdMixin._determine_taskbar_progress`:
+        the escape sequence only goes to an ANSI terminal, unless
+        `PROGRESSBAR_TASKBAR_PROGRESS` forces the answer.
+
+        Args:
+            taskbar_progress: The constructor argument, or `None` to
+                autodetect.
+
+        Returns:
+            Whether this multibar reports overall progress to the
+            terminal taskbar.
+        """
+        if taskbar_progress is None:
+            taskbar_progress = env.env_flag(
+                'PROGRESSBAR_TASKBAR_PROGRESS',
+                None,
+            )
+
+        if taskbar_progress is None:
+            taskbar_progress = bool(env.is_ansi_terminal(self.fd))
+
+        return taskbar_progress
 
     @property
     def _membership_lock(self) -> threading.RLock:
@@ -312,6 +358,8 @@ class MultiBar(dict[str, bar.ProgressBar]):
           of corrupting whichever line the bar or another bar is on.
         - `bar.paused` is set `True`: the render thread, not the bar,
           now decides when this bar redraws.
+        - `bar.taskbar_progress` is set `False`, because the multibar
+          reports one aggregate taskbar value for all of its bars.
         - if `bar` was constructed directly and never went through
           `ProgressBar.__init__`'s indexing, `bar.index` is pulled
           from `bar._index_counter` here so it still sorts correctly
@@ -339,6 +387,10 @@ class MultiBar(dict[str, bar.ProgressBar]):
             progress.fd = stream.LastLineStream(self.fd)
         progress.paused = True
         progress.print = self.print  # type: ignore
+        # The terminal has a single taskbar indicator, so the multibar
+        # reports one aggregate value for every bar (see `render`)
+        # instead of letting each bar overwrite the others'.
+        progress.taskbar_progress = False
         if progress.index == -1:
             progress.index = next(
                 progress._index_counter  # pyright: ignore[reportPrivateUsage]
@@ -528,8 +580,9 @@ class MultiBar(dict[str, bar.ProgressBar]):
         )
 
         # sourcery skip: list-comprehension
+        bars: list[bar.ProgressBar] = self.get_sorted_bars()
         output: list[str] = []
-        for bar_ in self.get_sorted_bars():
+        for bar_ in bars:
             if not bar_.started() and not self.show_initial:
                 continue
 
@@ -568,8 +621,80 @@ class MultiBar(dict[str, bar.ProgressBar]):
 
             self._previous_output = output
 
+            # After the lines, so the indicator reflects the frame that
+            # was just rendered.
+            self._write_taskbar_progress(self._taskbar_sequence(bars))
+
             if flush:  # pragma: no branch
                 self.flush()
+
+    def _taskbar_sequence(self, bars: list[bar.ProgressBar]) -> str:
+        """Return the `OSC 9;4` sequence for the overall progress.
+
+        The bars are averaged rather than summed: their `max_value`s
+        are unrelated quantities (bytes in one bar, files in another),
+        so weighting by them would let a single large bar decide the
+        whole indicator. Every bar counts for an equal share instead,
+        and a finished bar counts as complete even if it finished
+        `dirty` (below 100%).
+
+        An empty multibar, or one whose bars have all finished, clears
+        the indicator. A single unfinished bar with no percentage to
+        report (an unknown-length bar, or one that hasn't started yet)
+        makes the whole indicator indeterminate, since the remaining
+        work is then unknown as well.
+
+        Args:
+            bars: The bars of the frame being rendered.
+
+        Returns:
+            The escape sequence, or an empty string when
+            `taskbar_progress` is disabled.
+        """
+        if not self.taskbar_progress:
+            return ''
+
+        total: float = 0.0
+        unfinished: int = 0
+        for bar_ in bars:
+            if bar_.finished():
+                total += 100.0
+                continue
+
+            unfinished += 1
+            percentage: float | None = (
+                bar_.percentage if bar_.started() else None
+            )
+            if percentage is None:
+                return terminal.set_taskbar_progress(
+                    terminal.TaskbarProgressState.INDETERMINATE,
+                )
+            total += percentage
+
+        if not bars or not unfinished:
+            return terminal.set_taskbar_progress(
+                terminal.TaskbarProgressState.CLEAR,
+            )
+
+        return terminal.set_taskbar_progress(
+            terminal.TaskbarProgressState.NORMAL,
+            total / len(bars),
+        )
+
+    def _write_taskbar_progress(self, sequence: str) -> None:
+        """Buffer `sequence` if it differs from the one last written.
+
+        The render thread redraws at up to 60fps while the indicator
+        only has 101 distinct percentages, so writing it on every frame
+        would be mostly repetition. Callers hold `_print_lock`.
+
+        Args:
+            sequence: The sequence from `_taskbar_sequence`, or an empty
+                string to write nothing.
+        """
+        if sequence and sequence != self._previous_taskbar:
+            self._previous_taskbar = sequence
+            self._buffer.write(sequence)
 
     def _render_bar(
         self,
@@ -839,6 +964,17 @@ class MultiBar(dict[str, bar.ProgressBar]):
         """
         self._thread_finished.set()
         self.join(timeout=timeout)
+
+        # The bars are abandoned wherever they got to, so there is no
+        # final all-finished render to clear the taskbar indicator.
+        if self.taskbar_progress:
+            with self._print_lock:
+                self._write_taskbar_progress(
+                    terminal.set_taskbar_progress(
+                        terminal.TaskbarProgressState.CLEAR,
+                    ),
+                )
+                self.flush()
 
     def get_sorted_bars(self) -> list[bar.ProgressBar]:
         """Return the current bars, ordered per `sort_keyfunc`.

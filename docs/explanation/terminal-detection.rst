@@ -96,6 +96,47 @@ Passing ``enable_colors`` explicitly (``True``, ``False``, or a specific
 :py:class:`~progressbar.env.ColorSupport` member) to the ``ProgressBar``
 constructor skips both layers for that bar.
 
+``taskbar_progress``: reporting to the tab or taskbar
+=========================================================
+
+A bar also reports its overall progress *outside* the terminal window,
+through the ConEmu ``OSC 9;4`` escape sequence (see
+:py:func:`progressbar.terminal.base.set_taskbar_progress` and
+:py:class:`progressbar.terminal.base.TaskbarProgressState`). Konsole, Windows
+Terminal, foot, WezTerm, kitty and others render it on the tab, card or
+taskbar entry; terminals that don't understand the sequence ignore it,
+and it occupies no space on the rendered line.
+
+``taskbar_progress=None`` (the default) resolves in this order, stopping
+at the first step with an answer:
+
+1. The ``PROGRESSBAR_TASKBAR_PROGRESS`` environment variable (same
+   boolean-ish spelling as every other flag, see
+   :py:func:`progressbar.env.env_flag`), which turns the reporting on or
+   off for every bar in the process.
+2. ``is_ansi_terminal`` (see above). The sequence is only written to an
+   ANSI terminal, so a bar redirected to a file or a pipe never emits
+   it -- the same condition that enables color.
+
+Passing ``taskbar_progress=True``/``False`` to the constructor skips both
+steps for that bar.
+
+What gets reported follows the bar's own state: the current percentage
+while it runs, the indeterminate state for an unknown-length bar, and a
+cleared indicator from :py:meth:`~progressbar.bar.ProgressBar.finish`, so
+it does not linger after the program exits. A ``dirty`` finish and the
+garbage-collection fallback clear it too.
+
+A :py:class:`~progressbar.multi.MultiBar` reports one aggregate value for
+all of its bars -- the terminal only has a single indicator -- and turns
+the per-bar reporting off for every bar it manages. The bars are
+*averaged* rather than summed, since their maximums are unrelated
+quantities (bytes in one bar, files in another) and summing would let the
+largest bar decide the indicator on its own. One unfinished bar with no
+percentage to report makes the whole indicator indeterminate; once every
+bar has finished, or on :py:meth:`~progressbar.multi.MultiBar.stop`, the
+indicator is cleared.
+
 ``COLUMNS``: a different mechanism entirely
 ================================================
 

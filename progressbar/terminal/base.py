@@ -170,6 +170,75 @@ RESTORE_CURSOR: CSINoArg = CSINoArg('u')
 HIDE_CURSOR: CSINoArg = CSINoArg('?25l')
 SHOW_CURSOR: CSINoArg = CSINoArg('?25h')
 
+#: Operating System Command (OSC) introducer, ``ESC ]``.
+OSC: str = ESC + ']'
+
+#: String Terminator (ST), ``ESC \``. The ECMA-48/ISO 6429 terminator for
+#: an OSC string. The xterm-specific ``BEL`` (``\x07``) is also widely
+#: accepted, but ST is the standard one.
+ST: str = ESC + '\\'
+
+
+class TaskbarProgressState(enum.IntEnum):
+    r"""State of the terminal taskbar/tab progress indicator.
+
+    Follows the ConEmu ``OSC 9;4`` de facto protocol, also supported by
+    Konsole, Windows Terminal, foot, WezTerm, kitty and others.
+    Terminals that don't understand the sequence ignore it.
+
+    The values are the protocol numbers themselves, so rendering a state
+    is a plain integer conversion with no lookup table.
+
+    - Spec: https://learn.microsoft.com/en-us/windows/terminal/tutorials/progress-bar-sequences
+    - Origin: https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC
+    """
+
+    #: Remove the indicator.
+    CLEAR = 0
+    #: Normal progress, uses the percentage.
+    NORMAL = 1
+    #: Error state (red), uses the percentage.
+    ERROR = 2
+    #: Busy/indeterminate, the percentage is ignored.
+    INDETERMINATE = 3
+    #: Paused/warning (yellow).
+    WARNING = 4
+
+
+def set_taskbar_progress(
+    state: TaskbarProgressState = TaskbarProgressState.NORMAL,
+    percent: float = 0,
+) -> str:
+    r"""Render an ``OSC 9;4`` taskbar progress escape sequence.
+
+    Some terminals render this on the tab/card/taskbar entry, giving an
+    overall progress indication outside of the terminal window itself.
+
+    Args:
+        state: The indicator state.
+        percent: Progress percentage, clamped to 0-100 and truncated to
+            an integer. Ignored by the terminal for the `CLEAR` and
+            `INDETERMINATE` states, but still rendered.
+
+    Returns:
+        The full escape sequence, e.g. ``'\x1b]9;4;1;42\x1b\\'``.
+
+    >>> set_taskbar_progress(TaskbarProgressState.NORMAL, 42) == (
+    ...     '\x1b]9;4;1;42\x1b\\'
+    ... )
+    True
+    >>> set_taskbar_progress(
+    ...     TaskbarProgressState.CLEAR
+    ... ) == '\x1b]9;4;0;0\x1b\\'
+    True
+    >>> set_taskbar_progress(TaskbarProgressState.NORMAL, 123) == (
+    ...     '\x1b]9;4;1;100\x1b\\'
+    ... )
+    True
+    """
+    percent = min(max(percent, 0), 100)
+    return f'{OSC}9;4;{state.value:d};{int(percent):d}{ST}'
+
 
 def clear_line(n: int) -> str:
     """Clear the terminal line `n` rows above the cursor.
