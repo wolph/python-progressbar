@@ -1,16 +1,13 @@
-<claude-mem-context>
-# Memory Context
+## Agent skills
 
-# [python-progressbar] recent context, 2026-05-11 12:05am GMT+2
+### Issue tracker
 
-Legend: 🎯session 🔴bugfix 🟣feature 🔄refactor ✅change 🔵discovery ⚖️decision 🚨security_alert 🔐security_note
-Format: ID TIME TYPE TITLE
-Fetch details: get_observations([IDs]) | Search: mem-search skill
+Issues live in GitHub Issues on wolph/python-progressbar, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
-Stats: 1 obs (414t read) | 19,980t work | 98% savings
+### Triage labels
 
-### May 11, 2026
-2388 12:04a ✅ CI/tox config updated to test Python 3.10–3.15
+The five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 
-Access 20k tokens of past work via get_observations([IDs]) or mem-search skill.
-</claude-mem-context>
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when needed. See `docs/agents/domain.md`.
