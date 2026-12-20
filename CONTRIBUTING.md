@@ -107,7 +107,13 @@ Ready to contribute? Here's how to set up `python-progressbar` for local develop
    Without `--python 3.14`, uv can pick Python 3.15, and that doesn't work
    yet: with the versions in `uv.lock`, `python-utils` fails on import there.
 
-4. Create a branch for local development:
+4. Create a branch for local development with [git-flow-avh](https://github.com/petervanderdoes/gitflow):
+
+   ```console
+   git-flow feature start name-of-your-bugfix-or-feature
+   ```
+
+   Or without git-flow:
 
    ```console
    git checkout -b feature/name-of-your-bugfix-or-feature
@@ -148,7 +154,15 @@ The pull request should work for every supported Python version (see
 `requires-python` in `pyproject.toml`). CI runs the full matrix on
 GitHub Actions for every pull request.
 
-Commit your changes and push your branch to GitHub:
+Commit your changes and push your branch to GitHub with [git-flow-avh](https://github.com/petervanderdoes/gitflow):
+
+```console
+git add .
+git commit -m "Your detailed description of your changes."
+git-flow feature publish
+```
+
+Or without git-flow:
 
 ```console
 git add .
