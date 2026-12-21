@@ -107,7 +107,11 @@ classifiers = [
 ]
 
 requires-python = '>=3.10'
-dependencies = ['python-utils >= 4.1.4']
+# typing-extensions is not imported directly: `python_utils.types` does
+# `from typing_extensions import *`, and < 4.16 re-exports
+# `no_type_check_decorator`, which Python 3.15 removed from `typing`.
+# python-utils only floors `> 3.10.0.2`, so the floor has to live here.
+dependencies = ['python-utils >= 4.1.4', 'typing-extensions >= 4.16.0']
 
 [project.urls]
 bugs = 'https://github.com/wolph/python-progressbar/issues'
