@@ -88,3 +88,17 @@ would bury your change in the diff.
 - `uv run pytest` doesn't measure coverage, because the coverage options are
   in the `[testenv]` command of `tox.ini`. The 100% gate only runs in the tox
   environments and in CI, so that is where a missing test shows up.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on wolph/python-progressbar, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when needed. See `docs/agents/domain.md`.
