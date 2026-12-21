@@ -129,6 +129,7 @@ fast = [
     'speedups>=2.1.0',
 ]
 docs = [
+    'myst-parser>=4.0',
     'sphinx>=1.8.5',
     'sphinx-autodoc-typehints>=1.6.0',
 ]

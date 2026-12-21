@@ -1,0 +1,32 @@
+name: Feature request
+description: Something progressbar2 could do or do better
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation you run into, and why the current version doesn't cover it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What you would like to happen, with an example of how you would use it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What you use now, or other solutions you looked at.
+  - type: input
+    id: ai-use
+    attributes:
+      label: AI use
+      description: >-
+        Which AI tool you used, what it did and what you checked yourself.
+        Write "none" if you didn't use any. The details are in
+        [AI_POLICY.md](https://github.com/wolph/python-progressbar/blob/develop/AI_POLICY.md).
+    validations:
+      required: true
