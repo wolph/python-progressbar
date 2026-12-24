@@ -2,6 +2,14 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+The ``progressbar`` command draws the final amount after a copy. A copy
+that finished before the first redraw left the bar on ``0.0 B``. The
+display stays as it was when the data and the bar go to the same
+terminal, pipe or file (contributed by @ImmortalWhiteIsBack in PR #345).
+
 4.7.1 - 2026-11-16
 ------------------
 
