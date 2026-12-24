@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import types
 import typing
 
 import pytest
@@ -159,13 +160,11 @@ def test_final_count_is_not_added_to_the_data(
 
 @pytest.mark.parametrize('error', [OSError(28, 'full'), ValueError('closed')])
 def test_failing_final_draw_does_not_fail_the_copy(
-    monkeypatch: pytest.MonkeyPatch,
     error: Exception,
 ) -> None:
     """A display that fails on the final draw is ignored.
 
     Args:
-        monkeypatch: Puts a stderr with its own descriptor in place.
         error: What the draw raises.
     """
 
@@ -173,6 +172,7 @@ def test_failing_final_draw_does_not_fail_the_copy(
         """A bar whose draw fails."""
 
         _last_drawn_value: int = 0
+        fd: typing.IO[str]
 
         def update(self, value: int, force: bool) -> None:
             """Raise the error of this case.
@@ -184,13 +184,13 @@ def test_failing_final_draw_does_not_fail_the_copy(
             raise error
 
     bar: typing.Any = FailingBar()
-    monkeypatch.setattr(sys, 'stderr', io.StringIO())
+    bar.fd = io.StringIO()
     cli._draw_final_count(bar, 5, io.BytesIO())
 
     read_end, write_end = os.pipe()
     with os.fdopen(read_end, 'rb') as reader:
         with os.fdopen(write_end, 'w') as display:
-            monkeypatch.setattr(sys, 'stderr', display)
+            bar.fd = display
             cli._draw_final_count(bar, 5, io.BytesIO())
             display.write('spam')
         assert reader.read() == b''
@@ -209,7 +209,7 @@ def test_data_in_a_pipe_may_reach_the_terminal(
 
     Args:
         tmp_path: Directory for the file that stands in for stderr.
-        monkeypatch: Puts the stand-in in place.
+        monkeypatch: Makes the stand-in answer.
         stderr_is_terminal: What the stand-in says it is.
         expected: Whether the data may be on the same display.
     """
@@ -220,8 +220,7 @@ def test_data_in_a_pipe_may_reach_the_terminal(
         (tmp_path / 'stderr').open('w') as display,
     ):
         monkeypatch.setattr(display, 'isatty', lambda: stderr_is_terminal)
-        monkeypatch.setattr(sys, 'stderr', display)
-        assert cli._may_share_display(data) is expected
+        assert cli._may_share_display(display, data) is expected
 
 
 @pytest.mark.parametrize('descriptor', [-1, None])
@@ -232,13 +231,12 @@ def test_stderr_without_a_usable_descriptor(
     """A stand-in stderr with a made-up descriptor is not an error.
 
     Args:
-        monkeypatch: Puts the stand-in in place.
+        monkeypatch: Gives the stand-in its descriptor.
         descriptor: What its `fileno()` returns.
     """
     display: io.StringIO = io.StringIO()
     monkeypatch.setattr(display, 'fileno', lambda: descriptor)
-    monkeypatch.setattr(sys, 'stderr', display)
-    assert cli._may_share_display(io.BytesIO()) is False
+    assert cli._may_share_display(display, io.BytesIO()) is False
 
 
 def test_unnumbered_streams_are_not_the_same_pipe(
@@ -254,6 +252,17 @@ def test_unnumbered_streams_are_not_the_same_pipe(
     data: io.BytesIO = io.BytesIO()
     for stream in (display, data):
         monkeypatch.setattr(stream, 'fileno', lambda: 0)
-    monkeypatch.setattr(sys, 'stderr', display)
     monkeypatch.setattr(cli.os, 'fstat', lambda descriptor: pipe)
-    assert cli._may_share_display(data) is False
+    assert cli._may_share_display(display, data) is False
+
+
+def test_stderr_without_isatty(tmp_path: pathlib.Path) -> None:
+    """A stream that only has a descriptor is not taken for a terminal.
+
+    Args:
+        tmp_path: Directory for the file behind the descriptor.
+    """
+    with (tmp_path / 'stderr').open('w') as display:
+        stream: typing.Any = types.SimpleNamespace(fileno=display.fileno)
+        with (tmp_path / 'output').open('wb') as output:
+            assert cli._may_share_display(stream, output) is False

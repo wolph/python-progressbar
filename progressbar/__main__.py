@@ -713,24 +713,29 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(exit_status)
 
 
-def _may_share_display(output_stream: typing.IO[typing.Any]) -> bool:
+def _may_share_display(
+    display_stream: typing.IO[typing.Any],
+    output_stream: typing.IO[typing.Any],
+) -> bool:
     """Return whether the data may be on the display the bar draws on.
 
-    That is certain when the data and stderr go to the same terminal,
-    pipe or file. It is possible when stderr is a terminal and the data
-    goes into a pipe, because `progressbar FILE | cat` prints the data
+    That is certain when the data and the bar go to the same terminal,
+    pipe or file. It is possible when the bar is on a terminal and the
+    data goes into a pipe, because `progressbar FILE | cat` prints the data
     on that same terminal. Two streams on one pipe are not recognised on
     Windows, which has no number to tell pipes apart by.
 
     Args:
+        display_stream: The stream the bar draws on.
         output_stream: The stream the data went to.
 
     Returns:
-        `True` when a line on stderr could end up over the data.
+        `True` when a line of the bar could end up over the data.
     """
     try:
-        display: os.stat_result = os.fstat(sys.stderr.fileno())
+        display: os.stat_result = os.fstat(display_stream.fileno())
         data: os.stat_result = os.fstat(output_stream.fileno())
+        data_is_terminal: bool = output_stream.isatty()
     except (AttributeError, OSError, TypeError, ValueError):
         # A stream without a usable descriptor is its own destination
         return False
@@ -742,8 +747,15 @@ def _may_share_display(output_stream: typing.IO[typing.Any]) -> bool:
     ):
         return True
 
-    return sys.stderr.isatty() and (
-        output_stream.isatty()
+    # A replacement for stderr does not have to have an `isatty()`
+    is_terminal: typing.Callable[[], bool] | None = getattr(
+        display_stream, 'isatty', None
+    )
+    if is_terminal is None or not is_terminal():
+        return False
+
+    return (
+        data_is_terminal
         or stat.S_ISFIFO(data.st_mode)
         or stat.S_ISSOCK(data.st_mode)
     )
@@ -762,10 +774,11 @@ def _draw_final_count(
     when the data may be on the same display, where the bar would be
     drawn over (or behind) a last line that has no newline.
 
-    The copy is complete when this runs, so a stderr that can no longer
+    The copy is complete when this runs, so a display that can no longer
     be written to does not fail it. The text of the failed write stays
-    in the buffer of stderr, and every later flush would raise again, so
-    the descriptor is pointed at `os.devnull`.
+    in the buffer of the stream, and every later flush would raise
+    again, so its descriptor is pointed at `os.devnull`. The stream is
+    the one of the bar, which does not have to be `sys.stderr`.
 
     Args:
         bar: The bar of the transfer.
@@ -777,14 +790,14 @@ def _draw_final_count(
     if (
         not transferred
         or drawn == transferred
-        or _may_share_display(output_stream)
+        or _may_share_display(bar.fd, output_stream)
     ):
         return
 
     try:
         bar.update(transferred, force=True)
     except (OSError, ValueError):
-        descriptor: int | None = _fileno(sys.stderr)
+        descriptor: int | None = _fileno(bar.fd)
         if descriptor is not None:
             _point_at_devnull({descriptor})
 
