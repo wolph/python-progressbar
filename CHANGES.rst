@@ -2,6 +2,14 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+A bar with an empty range, ``min_value`` equal to ``max_value``, is
+complete from the start: ``percentage`` returns 100.0, as it did for
+``max_value=0``. 4.7.1 raised ``ZeroDivisionError`` on the first draw
+(contributed by @bryanlundberg in PR #346).
+
 4.7.1 - 2026-11-16
 ------------------
 
