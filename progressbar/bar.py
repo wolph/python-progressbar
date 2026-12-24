@@ -1215,13 +1215,16 @@ class ProgressBar(
         """
         if self.max_value is None or self.max_value is base.UnknownLength:
             return None
-        total = self.max_value - self.min_value  # type: ignore
-        if self.max_value and total:
+        elif self.max_value:
             todo = self.value - self.min_value
-            percentage = 100.0 * todo / total
+            total = self.max_value - self.min_value  # type: ignore
+            try:
+                percentage = 100.0 * todo / total
+            except ZeroDivisionError:
+                # An empty range (min_value == max_value) is complete
+                # from the start, as on the fast path.
+                percentage = 100.0
         else:
-            # An empty range (max_value == 0 or min_value == max_value) is
-            # complete from the start, as on the fast path.
             percentage = 100.0
 
         return percentage
