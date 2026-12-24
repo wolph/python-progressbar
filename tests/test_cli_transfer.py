@@ -191,9 +191,10 @@ def test_failing_final_draw_does_not_fail_the_copy(
     with os.fdopen(read_end, 'rb') as reader:
         with os.fdopen(write_end, 'w') as display:
             bar.fd = display
-            cli._draw_final_count(bar, 5, io.BytesIO())
             display.write('spam')
-        assert reader.read() == b''
+            cli._draw_final_count(bar, 5, io.BytesIO())
+            display.write('eggs')
+        assert reader.read() == b'eggs'
 
 
 @pytest.mark.parametrize(
@@ -281,3 +282,21 @@ def test_data_and_bar_in_one_file_share_the_display(
         (tmp_path / 'both').open('ab') as data,
     ):
         assert cli._may_share_display(display, data) is True
+
+
+def test_amount_at_the_declared_size_is_not_repeated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bar that `--size` keeps at its starting line gets no second one.
+
+    Args:
+        monkeypatch: Keeps the updates before the final one from drawing.
+    """
+    monkeypatch.setenv('PROGRESSBAR_MINIMUM_UPDATE_INTERVAL', '60')
+    result: subprocess.CompletedProcess[bytes] = subprocess.run(
+        [sys.executable, '-m', 'progressbar', '-b', '-n', '--size', '0'],
+        input=b'hello',
+        capture_output=True,
+        check=True,
+    )
+    assert result.stderr.split() == [b'0.0', b'B']

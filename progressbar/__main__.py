@@ -736,7 +736,7 @@ def _may_share_display(
         display: os.stat_result = os.fstat(display_stream.fileno())
         data: os.stat_result = os.fstat(output_stream.fileno())
         data_is_terminal: bool = output_stream.isatty()
-    except (AttributeError, OSError, TypeError, ValueError):
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
         # A stream without a usable descriptor is its own destination
         return False
 
@@ -775,10 +775,7 @@ def _draw_final_count(
     drawn over (or behind) a last line that has no newline.
 
     The copy is complete when this runs, so a display that can no longer
-    be written to does not fail it. The text of the failed write stays
-    in the buffer of the stream, and every later flush would raise
-    again, so its descriptor is pointed at `os.devnull`. The stream is
-    the one of the bar, which does not have to be `sys.stderr`.
+    be written to does not fail it.
 
     Args:
         bar: The bar of the transfer.
@@ -787,9 +784,11 @@ def _draw_final_count(
     """
     # A bar that does not say what it drew is left alone
     drawn: typing.Any = getattr(bar, '_last_drawn_value', transferred)
+    # The bar stops at `--size`, so its value can be below the amount
+    value: typing.Any = getattr(bar, 'value', transferred)
     if (
         not transferred
-        or drawn == transferred
+        or drawn == value
         or _may_share_display(bar.fd, output_stream)
     ):
         return
@@ -797,9 +796,32 @@ def _draw_final_count(
     try:
         bar.update(transferred, force=True)
     except (OSError, ValueError):
-        descriptor: int | None = _fileno(bar.fd)
-        if descriptor is not None:
+        _drop_unwritten_text(bar.fd)
+
+
+def _drop_unwritten_text(stream: typing.IO[typing.Any]) -> None:
+    """Empty the buffer of a stream whose last write failed.
+
+    The text stays in the buffer after a failed write, and every later
+    flush would raise again, the one at interpreter exit included. It is
+    flushed into `os.devnull` instead. The stream gets its descriptor
+    back, so a program that writes to it afterwards still sees the error.
+
+    Args:
+        stream: The stream that could not be written to.
+    """
+    descriptor: int | None = _fileno(stream)
+    if descriptor is None:
+        return
+
+    with contextlib.suppress(OSError, ValueError):
+        saved: int = os.dup(descriptor)
+        try:
             _point_at_devnull({descriptor})
+            stream.flush()
+        finally:
+            os.dup2(saved, descriptor)
+            os.close(saved)
 
 
 def _get_output_stream(
