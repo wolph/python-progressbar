@@ -606,6 +606,15 @@ def _discard_broken_stdout(output_stream: typing.IO[typing.Any]) -> None:
     # A replacement stdout that owns another descriptor is left alone
     if 1 not in descriptors:
         return
+    _point_at_devnull(descriptors)
+
+
+def _point_at_devnull(descriptors: set[int]) -> None:
+    """Make every descriptor write to `os.devnull` from here on.
+
+    Args:
+        descriptors: The descriptors to redirect.
+    """
     try:
         devnull: int = os.open(os.devnull, os.O_WRONLY)
         try:
@@ -685,8 +694,6 @@ def main(argv: list[str] | None = None) -> None:
             # reaches the pipe, which for a small copy is this flush, so
             # it must happen inside the guarded block
             output_stream.flush()
-            if transferred and not args.quiet:
-                bar.update(transferred, force=True)
         except KeyboardInterrupt:
             exit_status = EXIT_INTERRUPTED
         except BrokenPipeError:
@@ -695,11 +702,73 @@ def main(argv: list[str] | None = None) -> None:
             # expects
             if _output_is_stdout(output_stream):
                 _discard_broken_stdout(output_stream)
+        else:
+            if not args.quiet:
+                _draw_final_count(bar, transferred, output_stream)
 
         bar.finish(dirty=True)
 
     if exit_status:
         raise SystemExit(exit_status)
+
+
+def _shares_destination(
+    first: typing.IO[typing.Any],
+    second: typing.IO[typing.Any],
+) -> bool:
+    """Return whether two streams write to the same terminal, pipe or file.
+
+    Args:
+        first: The stream to compare.
+        second: The stream to compare it with.
+
+    Returns:
+        `True` when both have a descriptor on the same file.
+    """
+    descriptor: int | None = _fileno(second)
+    if descriptor is None:
+        return False
+    return _stream_is_file(first, os.fstat(descriptor))
+
+
+def _draw_final_count(
+    bar: progressbar.ProgressBar,
+    transferred: int,
+    output_stream: typing.IO[typing.Any],
+) -> None:
+    """Draw the amount of a complete copy, when the bar does not show it.
+
+    The redraw gate may have skipped the last update, which for a small
+    copy leaves the bar at its starting line. The display stays as it is
+    when nothing was copied, when the amount is on screen already, and
+    when the data went to the same place as the bar, where the bar would
+    be drawn over (or behind) a last line that has no newline.
+
+    The copy is complete when this runs, so a stderr that can no longer
+    be written to does not fail it. The text of the failed write stays
+    in the buffer of stderr, and every later flush would raise again, so
+    the descriptor is pointed at `os.devnull`.
+
+    Args:
+        bar: The bar of the transfer.
+        transferred: The number of bytes or lines that were copied.
+        output_stream: The stream the data went to.
+    """
+    # A bar that does not say what it drew is left alone
+    drawn: typing.Any = getattr(bar, '_last_drawn_value', transferred)
+    if (
+        not transferred
+        or drawn == transferred
+        or _shares_destination(output_stream, sys.stderr)
+    ):
+        return
+
+    try:
+        bar.update(transferred, force=True)
+    except (OSError, ValueError):
+        descriptor: int | None = _fileno(sys.stderr)
+        if descriptor is not None:
+            _point_at_devnull({descriptor})
 
 
 def _get_output_stream(
