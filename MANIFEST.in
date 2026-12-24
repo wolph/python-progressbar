@@ -1,6 +1,7 @@
 recursive-exclude *.pyc
 recursive-exclude *.pyo
 include CHANGES.rst
+include CONTRIBUTING.md
 include CONTRIBUTING.rst
 include LICENSE
 include README.md
