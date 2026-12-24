@@ -191,3 +191,48 @@ def test_failing_final_draw_does_not_fail_the_copy(
             cli._draw_final_count(bar, 5, io.BytesIO())
             display.write('spam')
         assert reader.read() == b''
+
+
+@pytest.mark.parametrize(
+    ('stderr_is_terminal', 'expected'), [(True, True), (False, False)]
+)
+def test_data_in_a_pipe_may_reach_the_terminal(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stderr_is_terminal: bool,
+    expected: bool,
+) -> None:
+    """Piped data only shares the display when stderr is a terminal.
+
+    Args:
+        tmp_path: Directory for the file that stands in for stderr.
+        monkeypatch: Puts the stand-in in place.
+        stderr_is_terminal: What the stand-in says it is.
+        expected: Whether the data may be on the same display.
+    """
+    read_end, write_end = os.pipe()
+    with (
+        os.fdopen(read_end, 'rb'),
+        os.fdopen(write_end, 'wb') as data,
+        (tmp_path / 'stderr').open('w') as display,
+    ):
+        monkeypatch.setattr(display, 'isatty', lambda: stderr_is_terminal)
+        monkeypatch.setattr(sys, 'stderr', display)
+        assert cli._may_share_display(data) is expected
+
+
+@pytest.mark.parametrize('descriptor', [-1, None])
+def test_stderr_without_a_usable_descriptor(
+    monkeypatch: pytest.MonkeyPatch,
+    descriptor: typing.Any,
+) -> None:
+    """A stand-in stderr with a made-up descriptor is not an error.
+
+    Args:
+        monkeypatch: Puts the stand-in in place.
+        descriptor: What its `fileno()` returns.
+    """
+    display: io.StringIO = io.StringIO()
+    monkeypatch.setattr(display, 'fileno', lambda: descriptor)
+    monkeypatch.setattr(sys, 'stderr', display)
+    assert cli._may_share_display(io.BytesIO()) is False

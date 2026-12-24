@@ -11,6 +11,7 @@ import argparse
 import contextlib
 import os
 import pathlib
+import stat
 import sys
 import time
 import typing
@@ -712,23 +713,33 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(exit_status)
 
 
-def _shares_destination(
-    first: typing.IO[typing.Any],
-    second: typing.IO[typing.Any],
-) -> bool:
-    """Return whether two streams write to the same terminal, pipe or file.
+def _may_share_display(output_stream: typing.IO[typing.Any]) -> bool:
+    """Return whether the data may be on the display the bar draws on.
+
+    That is certain when the data and stderr go to the same terminal,
+    pipe or file. It is possible when stderr is a terminal and the data
+    goes into a pipe, because `progressbar FILE | cat` prints the data
+    on that same terminal.
 
     Args:
-        first: The stream to compare.
-        second: The stream to compare it with.
+        output_stream: The stream the data went to.
 
     Returns:
-        `True` when both have a descriptor on the same file.
+        `True` when a line on stderr could end up over the data.
     """
-    descriptor: int | None = _fileno(second)
-    if descriptor is None:
+    try:
+        display: os.stat_result = os.fstat(sys.stderr.fileno())
+        data: os.stat_result = os.fstat(output_stream.fileno())
+    except (AttributeError, OSError, TypeError, ValueError):
+        # A stream without a usable descriptor is its own destination
         return False
-    return _stream_is_file(first, os.fstat(descriptor))
+
+    if (display.st_dev, display.st_ino) == (data.st_dev, data.st_ino):
+        return True
+
+    return sys.stderr.isatty() and (
+        stat.S_ISFIFO(data.st_mode) or stat.S_ISSOCK(data.st_mode)
+    )
 
 
 def _draw_final_count(
@@ -741,8 +752,8 @@ def _draw_final_count(
     The redraw gate may have skipped the last update, which for a small
     copy leaves the bar at its starting line. The display stays as it is
     when nothing was copied, when the amount is on screen already, and
-    when the data went to the same place as the bar, where the bar would
-    be drawn over (or behind) a last line that has no newline.
+    when the data may be on the same display, where the bar would be
+    drawn over (or behind) a last line that has no newline.
 
     The copy is complete when this runs, so a stderr that can no longer
     be written to does not fail it. The text of the failed write stays
@@ -759,7 +770,7 @@ def _draw_final_count(
     if (
         not transferred
         or drawn == transferred
-        or _shares_destination(output_stream, sys.stderr)
+        or _may_share_display(output_stream)
     ):
         return
 
