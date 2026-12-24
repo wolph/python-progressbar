@@ -719,7 +719,8 @@ def _may_share_display(output_stream: typing.IO[typing.Any]) -> bool:
     That is certain when the data and stderr go to the same terminal,
     pipe or file. It is possible when stderr is a terminal and the data
     goes into a pipe, because `progressbar FILE | cat` prints the data
-    on that same terminal.
+    on that same terminal. Two streams on one pipe are not recognised on
+    Windows, which has no number to tell pipes apart by.
 
     Args:
         output_stream: The stream the data went to.
@@ -734,11 +735,17 @@ def _may_share_display(output_stream: typing.IO[typing.Any]) -> bool:
         # A stream without a usable descriptor is its own destination
         return False
 
-    if (display.st_dev, display.st_ino) == (data.st_dev, data.st_ino):
+    # Windows numbers every pipe and console 0, which says nothing
+    if display.st_ino and (display.st_dev, display.st_ino) == (
+        data.st_dev,
+        data.st_ino,
+    ):
         return True
 
     return sys.stderr.isatty() and (
-        stat.S_ISFIFO(data.st_mode) or stat.S_ISSOCK(data.st_mode)
+        output_stream.isatty()
+        or stat.S_ISFIFO(data.st_mode)
+        or stat.S_ISSOCK(data.st_mode)
     )
 
 
@@ -762,7 +769,7 @@ def _draw_final_count(
 
     Args:
         bar: The bar of the transfer.
-        transferred: The number of bytes or lines that were copied.
+        transferred: The number of bytes that were copied.
         output_stream: The stream the data went to.
     """
     # A bar that does not say what it drew is left alone

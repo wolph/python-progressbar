@@ -132,6 +132,9 @@ def test_complete_copy_survives_a_closed_stderr(
     assert status == 0
 
 
+@pytest.mark.skipif(
+    os.name == 'nt', reason='Windows cannot tell one pipe from another'
+)
 def test_final_count_is_not_added_to_the_data(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -236,3 +239,21 @@ def test_stderr_without_a_usable_descriptor(
     monkeypatch.setattr(display, 'fileno', lambda: descriptor)
     monkeypatch.setattr(sys, 'stderr', display)
     assert cli._may_share_display(io.BytesIO()) is False
+
+
+def test_unnumbered_streams_are_not_the_same_pipe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two pipes that are both numbered 0, as on Windows, are apart.
+
+    Args:
+        monkeypatch: Makes `os.fstat` answer as it does on Windows.
+    """
+    pipe: os.stat_result = os.stat_result((0o010600, *[0] * 9))
+    display: io.StringIO = io.StringIO()
+    data: io.BytesIO = io.BytesIO()
+    for stream in (display, data):
+        monkeypatch.setattr(stream, 'fileno', lambda: 0)
+    monkeypatch.setattr(sys, 'stderr', display)
+    monkeypatch.setattr(cli.os, 'fstat', lambda descriptor: pipe)
+    assert cli._may_share_display(data) is False
