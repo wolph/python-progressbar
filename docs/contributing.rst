@@ -1,1 +1,1 @@
-.. include:: ../CONTRIBUTING.rst
+.. markdown-page:: ../CONTRIBUTING.md

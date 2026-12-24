@@ -1,2 +1,3 @@
 -e.[docs,tests]
 furo>=2025.12.19
+myst-parser>=4.0

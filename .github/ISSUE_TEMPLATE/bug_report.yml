@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in progressbar2 doesn't do what it should
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: >-
+        The smallest piece of code or the command that shows the problem.
+        Replace personal data, such as names and account numbers.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The real output of the reproduction, with the full traceback if there is one.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 'progressbar2 version'
+      description: The output of "pip show progressbar2", or the commit you tested.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Your operating system, Python version and the versions of other packages involved.
+      placeholder: Ubuntu 24.04, Python 3.13
+    validations:
+      required: true
+  - type: input
+    id: ai-use
+    attributes:
+      label: AI use
+      description: >-
+        Which AI tool you used, what it did and what you checked yourself.
+        Write "none" if you didn't use any. The details are in
+        [AI_POLICY.md](https://github.com/wolph/python-progressbar/blob/develop/AI_POLICY.md).
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I ran the reproduction myself on the version above.
+          required: true

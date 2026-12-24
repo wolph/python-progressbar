@@ -1083,7 +1083,7 @@ def test_render_mode_still_renders_drift_check_false_demos(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # drift_check only opts a demo out of the --check comparison -- a plain
-    # render (e.g. to hand-verify it, per CONTRIBUTING.rst) must still work.
+    # render (e.g. to hand-verify it, per CONTRIBUTING.md) must still work.
     output = tmp_path / 'flaky.svg'
     source = tmp_path / 'flaky_demo.py'
     source.write_text('"""A flaky demo, for test purposes only."""\n')

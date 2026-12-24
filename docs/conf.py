@@ -47,6 +47,10 @@ extensions = [
     'sphinx.ext.viewcode',
     'sphinx.ext.napoleon',
     'demo',
+    # Only for `docs/contributing.rst`, which includes the Markdown
+    # `CONTRIBUTING.md` from the repository root. It loads `myst_parser`
+    # when that is installed and shows the file as text when it is not.
+    'markdown_page',
     'page_assets',
 ]
 
@@ -122,7 +126,16 @@ release: str = metadata.__version__
 
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
-exclude_patterns = ['_build']
+# `myst_parser`, when it is installed, makes every `.md` file under
+# `docs/` a source document. These are not pages of the documentation,
+# and without the exclusion the `-W` build fails on a document outside
+# every toctree.
+exclude_patterns = [
+    '_build',
+    '_static/vendor/README.md',
+    'agents',
+    'major-version-backlog.md',
+]
 
 # The reST default role (used for this markup: `text`) to use for all documents.
 # default_role = None

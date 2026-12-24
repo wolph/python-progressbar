@@ -17,3 +17,144 @@ jobs:
           days-before-issue-stale: 30
           exempt-issue-labels: in-progress,help-wanted,pinned,security,enhancement
           exempt-all-assignees: true
+
+  # ppt-begin: needs-author-reply
+  # Closes pull requests that wait 14 days for an answer from their author.
+  # Adding the needs-author-reply label starts the 14 days. A comment or a
+  # review reply by the author takes the label off again. So does an edit of
+  # the description by the author, or a commit that isn't from a bot.
+  needs-author-reply:
+    name: Close pull requests without an answer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write # remove the label and comment
+      pull-requests: write # close the pull request
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the pull requests with the label
+        run: |
+          python3 -I - <<'PYEOF'
+          import datetime as dt
+          import json
+          import os
+          import subprocess
+
+          LABEL: str = 'needs-author-reply'
+          WAIT: dt.timedelta = dt.timedelta(days=14)
+          MESSAGE: str = (
+              'Thank you for the work you put into this. The question above '
+              'has been open for 14 days, so this pull request is closed for '
+              'now. Leave a comment when you have time to continue, and it '
+              'can be reopened.'
+          )
+
+
+          def when(value: str) -> dt.datetime:
+              return dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+
+
+          def login(event: dict, key: str) -> str:
+              return (event.get(key) or {}).get('login') or ''
+
+
+          def author_time(event: dict, author: str) -> str:
+              """When the author did something in this event, else ''."""
+              kind: str = event.get('event') or ''
+              if kind == 'commented' and login(event, 'user') == author:
+                  return event['created_at']
+              if kind == 'reviewed' and login(event, 'user') == author:
+                  return event['submitted_at']
+              by_author: bool = login(event, 'actor') == author
+              if kind in {'head_ref_force_pushed', 'edited'} and by_author:
+                  return event['created_at']
+              if kind == 'committed' and not event['author']['name'].endswith('[bot]'):
+                  return event['committer']['date']
+              return ''
+
+
+          def decide(timeline: list[dict], author: str, now: dt.datetime) -> str:
+              """Return 'answered', 'expired' or 'waiting'."""
+              asked: dt.datetime = max(
+                  when(event['created_at'])
+                  for event in timeline
+                  if event.get('event') == 'labeled'
+                  and event['label']['name'] == LABEL
+              )
+              for event in timeline:
+                  moment: str = author_time(event, author)
+                  if moment and when(moment) > asked:
+                      return 'answered'
+              return 'expired' if now - asked >= WAIT else 'waiting'
+
+
+          def gh(*args: str) -> str:
+              return subprocess.run(
+                  ['gh', *args], check=True, stdout=subprocess.PIPE, text=True
+              ).stdout
+
+
+          def pages(path: str) -> list[dict]:
+              found: list[list[dict]] = json.loads(
+                  gh('api', '--paginate', '--slurp', path)
+              )
+              return [item for page in found for item in page]
+
+
+          def description_edit(number: str) -> list[dict]:
+              """The last edit of the description, which no timeline has."""
+              owner, name = os.environ['GH_REPO'].split('/')
+              query: str = (
+                  'query($owner: String!, $name: String!, $number: Int!) {'
+                  ' repository(owner: $owner, name: $name) {'
+                  ' pullRequest(number: $number) {'
+                  ' lastEditedAt editor { login } } } }'
+              )
+              answer: dict = json.loads(
+                  gh(
+                      *('api', 'graphql', '-f', f'query={query}'),
+                      *('-f', f'owner={owner}', '-f', f'name={name}'),
+                      *('-F', f'number={number}'),
+                  )
+              )
+              pull: dict = answer['data']['repository']['pullRequest']
+              if pull['lastEditedAt'] is None:
+                  return []
+              return [
+                  {
+                      'event': 'edited',
+                      'created_at': pull['lastEditedAt'],
+                      'actor': pull['editor'],
+                  }
+              ]
+
+
+          def main() -> None:
+              issues: str = f'repos/{os.environ["GH_REPO"]}/issues'
+              now: dt.datetime = dt.datetime.now(dt.timezone.utc)
+              query: str = f'{issues}?state=open&labels={LABEL}&per_page=100'
+              for item in pages(query):
+                  if 'pull_request' not in item:
+                      continue
+                  number: str = str(item['number'])
+                  timeline: list[dict] = pages(
+                      f'{issues}/{number}/timeline?per_page=100'
+                  )
+                  timeline += description_edit(number)
+                  result: str = decide(timeline, login(item, 'user'), now)
+                  print(f'#{number}: {result}')
+                  if result == 'waiting':
+                      continue
+                  if result == 'expired':
+                      gh('pr', 'close', number, '--comment', MESSAGE)
+                  # Also after closing, or a reopened pull request would be
+                  # closed again by the next run.
+                  gh('api', '-X', 'DELETE', f'{issues}/{number}/labels/{LABEL}')
+
+
+          if __name__ == '__main__':
+              main()
+          PYEOF
+  # ppt-end: needs-author-reply
