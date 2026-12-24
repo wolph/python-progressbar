@@ -266,3 +266,18 @@ def test_stderr_without_isatty(tmp_path: pathlib.Path) -> None:
         stream: typing.Any = types.SimpleNamespace(fileno=display.fileno)
         with (tmp_path / 'output').open('wb') as output:
             assert cli._may_share_display(stream, output) is False
+
+
+def test_data_and_bar_in_one_file_share_the_display(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two streams on one file are recognised as the same display.
+
+    Args:
+        tmp_path: Directory for the file.
+    """
+    with (
+        (tmp_path / 'both').open('w') as display,
+        (tmp_path / 'both').open('ab') as data,
+    ):
+        assert cli._may_share_display(display, data) is True
