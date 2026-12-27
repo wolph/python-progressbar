@@ -1207,6 +1207,9 @@ class ProgressBar(
         >>> progress.value = -5
         >>> progress.percentage
         25.0
+        >>> progress.min_value = progress.max_value = progress.value = 10
+        >>> progress.percentage
+        100.0
         >>> progress.max_value = None
         >>> progress.percentage
         """
@@ -1215,7 +1218,12 @@ class ProgressBar(
         elif self.max_value:
             todo = self.value - self.min_value
             total = self.max_value - self.min_value  # type: ignore
-            percentage = 100.0 * todo / total
+            try:
+                percentage = 100.0 * todo / total
+            except ZeroDivisionError:
+                # An empty range (min_value == max_value) is complete
+                # from the start, as on the fast path.
+                percentage = 100.0
         else:
             percentage = 100.0
 
