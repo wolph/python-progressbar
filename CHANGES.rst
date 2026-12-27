@@ -5,6 +5,12 @@ Changelog
 Unreleased
 ----------
 
+The ``progressbar`` command draws the final amount after a copy. A copy
+that finished before the first redraw left the bar on ``0.0 B``. The
+display stays as it was when the data can end up on it too, as in
+``progressbar FILE`` or ``progressbar FILE | cat`` on a terminal
+(contributed by @ImmortalWhiteIsBack in PR #345).
+
 A bar with an empty range, ``min_value`` equal to ``max_value``, is
 complete from the start: ``percentage`` returns 100.0, as it did for
 ``max_value=0``. 4.7.1 raised ``ZeroDivisionError`` on the first draw

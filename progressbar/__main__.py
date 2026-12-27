@@ -11,6 +11,7 @@ import argparse
 import contextlib
 import os
 import pathlib
+import stat
 import sys
 import time
 import typing
@@ -606,6 +607,15 @@ def _discard_broken_stdout(output_stream: typing.IO[typing.Any]) -> None:
     # A replacement stdout that owns another descriptor is left alone
     if 1 not in descriptors:
         return
+    _point_at_devnull(descriptors)
+
+
+def _point_at_devnull(descriptors: set[int]) -> None:
+    """Make every descriptor write to `os.devnull` from here on.
+
+    Args:
+        descriptors: The descriptors to redirect.
+    """
     try:
         devnull: int = os.open(os.devnull, os.O_WRONLY)
         try:
@@ -693,11 +703,125 @@ def main(argv: list[str] | None = None) -> None:
             # expects
             if _output_is_stdout(output_stream):
                 _discard_broken_stdout(output_stream)
+        else:
+            if not args.quiet:
+                _draw_final_count(bar, transferred, output_stream)
 
         bar.finish(dirty=True)
 
     if exit_status:
         raise SystemExit(exit_status)
+
+
+def _may_share_display(
+    display_stream: typing.IO[typing.Any],
+    output_stream: typing.IO[typing.Any],
+) -> bool:
+    """Return whether the data may be on the display the bar draws on.
+
+    That is certain when the data and the bar go to the same terminal,
+    pipe or file. It is possible when the bar is on a terminal and the
+    data goes into a pipe, because `progressbar FILE | cat` prints the data
+    on that same terminal. Two streams on one pipe are not recognised on
+    Windows, which has no number to tell pipes apart by.
+
+    Args:
+        display_stream: The stream the bar draws on.
+        output_stream: The stream the data went to.
+
+    Returns:
+        `True` when a line of the bar could end up over the data.
+    """
+    try:
+        display: os.stat_result = os.fstat(display_stream.fileno())
+        data: os.stat_result = os.fstat(output_stream.fileno())
+        data_is_terminal: bool = output_stream.isatty()
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        # A stream without a usable descriptor is its own destination
+        return False
+
+    # Windows numbers every pipe and console 0, which says nothing
+    if display.st_ino and (display.st_dev, display.st_ino) == (
+        data.st_dev,
+        data.st_ino,
+    ):
+        return True
+
+    # A replacement for stderr does not have to have an `isatty()`
+    is_terminal: typing.Callable[[], bool] | None = getattr(
+        display_stream, 'isatty', None
+    )
+    if is_terminal is None or not is_terminal():
+        return False
+
+    return (
+        data_is_terminal
+        or stat.S_ISFIFO(data.st_mode)
+        or stat.S_ISSOCK(data.st_mode)
+    )
+
+
+def _draw_final_count(
+    bar: progressbar.ProgressBar,
+    transferred: int,
+    output_stream: typing.IO[typing.Any],
+) -> None:
+    """Draw the amount of a complete copy, when the bar does not show it.
+
+    The redraw gate may have skipped the last update, which for a small
+    copy leaves the bar at its starting line. The display stays as it is
+    when nothing was copied, when the amount is on screen already, and
+    when the data may be on the same display, where the bar would be
+    drawn over (or behind) a last line that has no newline.
+
+    The copy is complete when this runs, so a display that can no longer
+    be written to does not fail it.
+
+    Args:
+        bar: The bar of the transfer.
+        transferred: The number of bytes that were copied.
+        output_stream: The stream the data went to.
+    """
+    # A bar that does not say what it drew is left alone
+    drawn: typing.Any = getattr(bar, '_last_drawn_value', transferred)
+    # The bar stops at `--size`, so its value can be below the amount
+    value: typing.Any = getattr(bar, 'value', transferred)
+    if (
+        not transferred
+        or drawn == value
+        or _may_share_display(bar.fd, output_stream)
+    ):
+        return
+
+    try:
+        bar.update(transferred, force=True)
+    except (OSError, ValueError):
+        _drop_unwritten_text(bar.fd)
+
+
+def _drop_unwritten_text(stream: typing.IO[typing.Any]) -> None:
+    """Empty the buffer of a stream whose last write failed.
+
+    The text stays in the buffer after a failed write, and every later
+    flush would raise again, the one at interpreter exit included. It is
+    flushed into `os.devnull` instead. The stream gets its descriptor
+    back, so a program that writes to it afterwards still sees the error.
+
+    Args:
+        stream: The stream that could not be written to.
+    """
+    descriptor: int | None = _fileno(stream)
+    if descriptor is None:
+        return
+
+    with contextlib.suppress(OSError, ValueError):
+        saved: int = os.dup(descriptor)
+        try:
+            _point_at_devnull({descriptor})
+            stream.flush()
+        finally:
+            os.dup2(saved, descriptor)
+            os.close(saved)
 
 
 def _get_output_stream(
