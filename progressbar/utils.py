@@ -61,11 +61,18 @@ class _ProgressListener(typing.Protocol):
 # Precompiled ANSI CSI escape-sequence patterns (str and bytes). Compiled once
 # at import instead of per no_color() call, which runs for every widget on
 # every redraw.
-_ANSI_COLOR_RE: re.Pattern[str] = re.compile('\x1b\\[.*?[@-~]')
-_ANSI_COLOR_RE_BYTES: re.Pattern[bytes] = re.compile(
-    bytes(terminal.ESC, 'ascii') + b'\\[.*?[@-~]',
+# OSC sequences (hyperlinks, window titles) end with BEL or ST, not with a
+# CSI final byte, so they need their own alternative: without it the whole
+# sequence, URL included, counted towards the visible width.
+_ANSI_COLOR_RE: re.Pattern[str] = re.compile(
+    '\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?'
+    '|\x1b\[.*?[@-~]',
 )
-
+_ESC_BYTES: bytes = bytes(terminal.ESC, 'ascii')
+_ANSI_COLOR_RE_BYTES: re.Pattern[bytes] = re.compile(
+    _ESC_BYTES + b'\\][^\x07\x1b]*(?:\x07|' + _ESC_BYTES + b'\\\\)?'
+    b'|' + _ESC_BYTES + b'\\[.*?[@-~]',
+)
 
 @typing.overload
 def deltas_to_seconds(
