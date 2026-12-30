@@ -131,6 +131,15 @@ def test_is_ansi_terminal(monkeypatch) -> None:
         ('\x1b[1m\x1b[31mtext\x1b[0m', 'text'),
         (b'\x1b[1m\x1b[31mtext\x1b[0m', b'text'),
         ('\x1b[38;5;208mhello world\x1b[0m', 'hello world'),
+        # OSC 8 hyperlink: only the link text is visible
+        ('\x1b]8;;https://example.org\x07link\x1b]8;;\x07', 'link'),
+        (
+            b'\x1b]8;;https://example.org\x07link\x1b]8;;\x07',
+            b'link',
+        ),
+        # OSC terminated by ST instead of BEL, and an OSC window title
+        ('\x1b]8;;https://example.org\x1b\\link\x1b]8;;\x1b\\', 'link'),
+        ('\x1b]0;title\x07text', 'text'),
     ],
 )
 def test_no_color(value, expected) -> None:
@@ -150,6 +159,7 @@ def test_no_color_type_error() -> None:
         ('\x1b[31m', 0),
         ('\x1b[1m\x1b[31mtext\x1b[0m', 4),
         ('\x1b[38;5;208mhello world\x1b[0m', 11),
+        ('\x1b]8;;https://example.org\x07link\x1b]8;;\x07', 4),
     ],
 )
 def test_len_color(value, expected) -> None:
